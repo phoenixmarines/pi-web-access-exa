@@ -8,6 +8,7 @@ A fork of [`pi-web-access`](https://github.com/nicobailon/pi-web-access) (v0.44.
 | **Monthly Exa API counter** | Footer status bar shows `Exa API 3/1000 Nov`, colored at 80%/100% of budget. Counts only successful keyed `POST /search` calls; MCP never counts. Config: `exaUsageLimit` (default 1000). Stored in `exa-api-usage.json`. |
 | **`code_search` tool** | Exa's `get_code_context_exa` MCP tool — code examples and API docs from the free keyless tier. |
 | **`examcp` fetch provider** | Placed directly after `http`: when your own fetch is blocked by Cloudflare/bot checks, Exa reads the page via `web_fetch_exa`. Gated by `fetchRouting.allowRemoteHostedProviders`. |
+| **`exa-search` skill** | Bundled at `skills/exa-search/` and declared in the `pi` manifest, so every machine that installs the package gets it. Canonical call templates (required identifier first), an Exa error-triage table, transport-selection guidance, and counter/config reference — same shape as the `web-research` skill it complements. |
 
 Everything else — every other provider, the curator, extraction, GitHub/YouTube/PDF handling — is unchanged upstream code.
 
@@ -33,7 +34,9 @@ Prefer a local copy instead (offline, e.g. from a zip of this folder):
 pi install /path/to/pi-web-access-exa
 ```
 
-A local folder is **not** dependency-installed by Pi, so run `npm install --omit=dev` inside it first.
+A local folder is **not** dependency-installed by Pi, so run `npm install --omit=dev` inside it first — otherwise Pi fails with `Cannot find module 'p-limit'`. (`node_modules/` is gitignored, so a fresh clone always needs this step only for local installs.)
+
+**Never install both at once.** Pi rejects the overlap: `Tool "web_search" conflicts with …` — the stock extension and the fork register the same tools, so step 1 above is mandatory, not optional.
 
 **3. Restart Pi.**
 
@@ -65,6 +68,7 @@ cp web-search.example.json ~/.pi/agent/web-search.json   # then edit in exaApiKe
 1. Status bar shows `Exa API 0/1000 <Month>` (per-machine counter — it does not sync between PCs).
 2. `code_search({ query: "React useEffect cleanup examples" })` returns code blocks with sources.
 3. Plain `web_search` returns an `## Exa MCP` section only; the `## Exa API` section appears only when MCP failed and the API fallback ran.
+4. `/skill:exa-search` loads the bundled skill (it also appears in the startup skill list next to your existing skills).
 
 ## Keeping it in sync with upstream
 

@@ -92,6 +92,9 @@
   "pi": {
     "extensions": [
       "./dist"
+    ],
+    "skills": [
+      "./skills"
     ]
   }
 }
