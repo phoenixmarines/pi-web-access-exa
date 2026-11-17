@@ -13,7 +13,7 @@ import { extractWithParallel, isParallelAvailable } from "./parallel.ts";
 import { extractWithParallelMcp } from "./parallel-mcp.ts";
 import { extractWithTinyFish, isTinyFishAvailable } from "./tinyfish.ts";
 import { extractWithDeepSeek, isDeepSeekAvailable } from "./deepseek.ts";
-import { extractWithExa, hasExaApiKey } from "./exa.ts";
+import { extractWithExa, fetchViaExaMcp, hasExaApiKey } from "./exa.ts";
 import { extractWithSearch1API, isSearch1APIAvailable } from "./search1api.ts";
 import { extractWithQuerit, isQueritAvailable } from "./querit.ts";
 import { extractWithTabstack, isTabstackAvailable } from "./tabstack.ts";
@@ -72,11 +72,11 @@ function loadFetchTimeoutMs(): number {
 const NON_RECOVERABLE_ERRORS = ["Unsupported content type", "Response too large", "PDF extraction is disabled", "Image fetching is disabled", "fetchContent.curl command not found"];
 const MIN_USEFUL_CONTENT = 500;
 const SUPPORTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const FETCH_PROVIDERS = ["http", "firecrawl", "crawl4ai", "jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "parallel-mcp", "brightdata", "gemini", "deepseek", "exa", "tabstack", "specstream"] as const;
+const FETCH_PROVIDERS = ["http", "examcp", "firecrawl", "crawl4ai", "jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "parallel-mcp", "brightdata", "gemini", "deepseek", "exa", "tabstack", "specstream"] as const;
 type FetchProvider = typeof FETCH_PROVIDERS[number];
 type FetchRouting = { providers: FetchProvider[]; allowRemoteHostedProviders: boolean };
-const DEFAULT_FETCH_PROVIDER_ORDER: FetchProvider[] = ["http", "firecrawl", "crawl4ai", "jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "brightdata", "gemini"];
-const REMOTE_HOSTED_FETCH_PROVIDERS = new Set<FetchProvider>(["jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "parallel-mcp", "brightdata", "gemini", "deepseek", "exa", "tabstack", "specstream"]);
+const DEFAULT_FETCH_PROVIDER_ORDER: FetchProvider[] = ["http", "examcp", "firecrawl", "crawl4ai", "jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "brightdata", "gemini"];
+const REMOTE_HOSTED_FETCH_PROVIDERS = new Set<FetchProvider>(["examcp", "jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "parallel-mcp", "brightdata", "gemini", "deepseek", "exa", "tabstack", "specstream"]);
 
 function isDefuddleConsoleError(args: Parameters<typeof console.error>): boolean {
 	const prefix = args[0];
@@ -880,6 +880,7 @@ export async function extractContent(
 	let brightdataError: string | null = null;
 	let deepseekError: string | null = null;
 	let exaError: string | null = null;
+	let examcpError: string | null = null;
 
 	if (remoteUrl && providerOrder[0] !== "http") {
 		const httpGateResult = await runHttpProvider();
@@ -892,6 +893,23 @@ export async function extractContent(
 		if (provider === "http") {
 			const result = await runHttpProvider();
 			if (result) return result;
+			continue;
+		}
+
+		// Direct fetch runs first; this is the bot-check backup. Exa reads the
+		// page through the free MCP tool from its own network, which gets past
+		// Cloudflare and similar challenge pages that block ours — no API key or
+		// billing, unlike the keyed `exa` fetch provider below. Hosted, so it
+		// stays behind fetchRouting.allowRemoteHostedProviders.
+		if (provider === "examcp") {
+			try {
+				const exaMcpResult = await fetchViaExaMcp(url, { signal });
+				if (exaMcpResult) return withDeclaredLinks(exaMcpResult);
+			} catch (err) {
+				if (isAbortError(err)) return abortedResult(url);
+				examcpError = errorMessage(err);
+				if (isConfigParseError(err)) return parseErrorResult(examcpError);
+			}
 			continue;
 		}
 
@@ -1158,6 +1176,7 @@ export async function extractContent(
 	const jinaHint = jinaReaderGuidance(fetchRouting, providerOrder, Boolean(remoteUrl) && !fetchRouting.allowRemoteHostedProviders);
 	const guidance = [
 		finalHttpResult?.error ?? "No fetch_content provider returned content",
+		...(examcpError ? [`Exa MCP fallback failed: ${examcpError}`] : []),
 		...(firecrawlError ? [`Firecrawl fallback failed: ${firecrawlError}`] : []),
 		...(crawl4aiError ? [`Crawl4AI fallback failed: ${crawl4aiError}`] : []),
 		...(tinyfishError ? [`TinyFish fallback failed: ${tinyfishError}`] : []),

@@ -36,7 +36,8 @@ import { platform } from "node:os";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { isPerplexityAvailable } from "./perplexity.ts";
-import { isExaAvailable } from "./exa.ts";
+import { hasExaApiKey, isExaAvailable, searchExaCode } from "./exa.ts";
+import { getExaUsage, onExaUsageUpdate } from "./exa-usage.ts";
 import { isGeminiApiAvailable } from "./gemini-api.ts";
 import { getActiveGoogleEmail, getGeminiWebAvailabilityDiagnostic, getGeminiWebAvailabilityDiagnosticDetails, isGeminiWebAvailable } from "./gemini-web.ts";
 import { isBrowserCookieAccessAllowed } from "./gemini-web-config.ts";
@@ -363,6 +364,8 @@ async function getProviderAvailability(ctx: ExtensionContext): Promise<ProviderA
 		duckduckgo: allowedProviders.has("duckduckgo") && isDuckDuckGoAvailable(),
 		perplexity: allowedProviders.has("perplexity") && isPerplexityAvailable(),
 		exa: allowedProviders.has("exa") && isExaAvailable(),
+		exaapi: allowedProviders.has("exaapi") && hasExaApiKey(),
+		examcp: allowedProviders.has("examcp"),
 		gemini: geminiApiAvail || !!geminiWebAvail,
 		kimi: allowedProviders.has("kimi") && await isKimiSearchAvailable(ctx),
 		anysearch: allowedProviders.has("anysearch") && isAnySearchAvailable(),
@@ -480,6 +483,7 @@ function resolveProvider(
 
 let widgetVisible = false;
 let widgetUnsubscribe: (() => void) | null = null;
+let exaUsageUnsubscribe: (() => void) | null = null;
 const pendingCurates = new Map<string, PendingCurate>();
 const activeCurators = new Map<string, CuratorServerHandle>();
 const glimpseWins = new Map<string, GlimpseWindow>();
@@ -685,6 +689,41 @@ function indexedCuratorEntryToQueryResult(entry: IndexedCuratorSearchEntry): Que
 	};
 }
 
+const MONTH_ABBRS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Footer/status-bar entry showing this month's Exa API usage.
+ * Hidden entirely when no key is configured, since an unkeyed session
+ * cannot spend anything — the MCP transport stays free.
+ */
+function updateExaUsageStatus(ctx: ExtensionContext): void {
+	// Headless hosts (print/json mode, the test harness) hand session_start a
+	// ctx without a UI — nothing to show, and nothing to crash over.
+	const ui = ctx.ui;
+	if (!ui || typeof ui.setStatus !== "function") return;
+	if (!hasExaApiKey()) {
+		ui.setStatus("exa-usage", undefined);
+		return;
+	}
+	const usage = getExaUsage();
+	const monthIndex = Number(usage.month.slice(5, 7)) - 1;
+	const monthLabel = MONTH_ABBRS[monthIndex] ?? usage.month;
+	const color = usage.percent >= 1 ? "error" : usage.percent >= 0.8 ? "warning" : "muted";
+	const text = `Exa API ${usage.used}/${usage.limit} ${monthLabel}`;
+	ui.setStatus("exa-usage", ui.theme?.fg ? ui.theme.fg(color, text) : text);
+}
+
+function startExaUsageStatus(ctx: ExtensionContext): void {
+	exaUsageUnsubscribe?.();
+	exaUsageUnsubscribe = onExaUsageUpdate(() => updateExaUsageStatus(ctx));
+	updateExaUsageStatus(ctx);
+}
+
+function stopExaUsageStatus(): void {
+	exaUsageUnsubscribe?.();
+	exaUsageUnsubscribe = null;
+}
+
 function updateWidget(ctx: ExtensionContext): void {
 	const theme = ctx.ui.theme;
 	const entries = activityMonitor.getEntries();
@@ -791,6 +830,7 @@ export default function (pi: ExtensionAPI) {
 	const sourceCheckEnabled = isToolEnabled(initConfig, "sourceCheck");
 	const fetchContentEnabled = isToolEnabled(initConfig, "fetchContent");
 	const getSearchContentEnabled = isToolEnabled(initConfig, "getSearchContent");
+	const codeSearchEnabled = isToolEnabled(initConfig, "codeSearch");
 	const coreSettings = {
 		toolNames,
 		enabledTools: {
@@ -798,6 +838,7 @@ export default function (pi: ExtensionAPI) {
 			sourceCheck: sourceCheckEnabled,
 			fetchContent: fetchContentEnabled,
 			getSearchContent: getSearchContentEnabled,
+			codeSearch: codeSearchEnabled,
 		},
 		maxInlineContentChars: getMaxInlineContentChars(initConfig),
 		fetchModes: fetchModeConfig,
@@ -1422,11 +1463,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		nestedSearchCallIds.clear();
 		startSession(ctx);
+		startExaUsageStatus(ctx);
 		void showUpgradeNotice(ctx).catch((error) => console.error("Failed to show the pi-web-access upgrade notice:", error));
 	});
-	pi.on("session_tree", async (_event, ctx) => { nestedSearchCallIds.clear(); startSession(ctx); });
+	pi.on("session_tree", async (_event, ctx) => { nestedSearchCallIds.clear(); startSession(ctx); startExaUsageStatus(ctx); });
 
 	pi.on("session_shutdown", () => {
+		stopExaUsageStatus();
 		nestedSearchCallIds.clear();
 		endSession();
 		closeCurator();
@@ -1992,6 +2035,53 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	if (codeSearchEnabled) pi.registerTool({
+		name: toolNames.codeSearch,
+		label: "Code Search",
+		description: "Search Exa's code and documentation index for code examples, API usage, and library snippets, with source links. Served by Exa's free MCP code tool, so it costs no Exa API credits. Prefer web_search for general research and this tool for 'how do I use X' questions.",
+		promptSnippet: "Use for code examples, API/library usage, and documentation snippets. Prefer web_search for general research.",
+		parameters: Type.Object({
+			query: Type.String({ description: "Natural-language description of the code you need, e.g. 'pandas merge two dataframes on different keys'." }),
+			numResults: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "Results to return (default 8, max 20)" })),
+		}),
+		exposure: toolExposure,
+
+		async execute(_callId, params, signal): Promise<AgentToolResult<Record<string, unknown>>> {
+			return markToolError(await (async () => {
+				const query = typeof params.query === "string" ? params.query.trim() : "";
+				if (!query) {
+					return {
+						content: [{ type: "text" as const, text: "Error: No query provided. Use the 'query' parameter." }],
+						details: { error: "No query provided" },
+					};
+				}
+				const numResults = typeof params.numResults === "number" && Number.isFinite(params.numResults)
+					? Math.min(20, Math.max(1, Math.floor(params.numResults)))
+					: 8;
+				const results = await searchExaCode(query, { numResults, signal });
+				if (results.length === 0) {
+					return {
+						content: [{ type: "text" as const, text: `Exa code search returned no results for "${query}".` }],
+						details: { error: "No code results" },
+					};
+				}
+				const sections = results
+					.map((result, index) => `## ${index + 1}. ${result.title}\n${result.url}\n\n${result.content.trim()}`)
+					.join("\n\n");
+				const sources = results
+					.map((result, index) => `${index + 1}. ${result.title} — ${result.url}`)
+					.join("\n");
+				return {
+					content: [{
+						type: "text" as const,
+						text: `Exa code results for "${query}" (${results.length}):\n\n${sections}\n\n---\nSources:\n${sources}`,
+					}],
+					details: { codeResults: results.length },
+				};
+			})());
+		},
+	});
+
 	if (sourceCheckEnabled) pi.registerTool({
 		name: toolNames.sourceCheck,
 		label: "Source Check",
@@ -2309,6 +2399,7 @@ export default function (pi: ExtensionAPI) {
 	// "none" skips it on purpose: codemode scripts and tool_search still reach deferred tools.
 	if (toolActivation !== "eager" && toolActivation !== "none") registerWebToolActivation(pi, [
 		...(webSearchEnabled ? [{ name: toolNames.webSearch, capability: "search" as const }] : []),
+		...(codeSearchEnabled ? [{ name: toolNames.codeSearch, capability: "code-search" as const }] : []),
 		...(sourceCheckEnabled ? [{ name: toolNames.sourceCheck, capability: "source-check" as const }] : []),
 		...(fetchContentEnabled ? [{ name: toolNames.fetchContent, capability: "fetch" as const }] : []),
 		...(getSearchContentEnabled ? [{ name: toolNames.getSearchContent, capability: "stored-content" as const }] : []),

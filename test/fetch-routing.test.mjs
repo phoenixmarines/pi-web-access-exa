@@ -97,6 +97,7 @@ test("fetchRouting without providers uses the default order when remote hosted p
 	const output = await runExtract({ fetchRouting: { allowRemoteHostedProviders: true } });
 	assert.deepEqual(output.calls, [
 		"https://example.com/routed",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/routed",
 	]);
 	assert.equal(output.result.error, null);

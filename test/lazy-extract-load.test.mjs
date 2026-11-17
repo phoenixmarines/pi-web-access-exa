@@ -73,7 +73,7 @@ function buildChildScript(moduleUrl) {
 		initializeExtension(pi);
 		assert.deepEqual(
 			tools.map((tool) => tool.name),
-			["web_search", "source_check", "fetch_content", "get_search_content", "web_enable"],
+			["web_search", "code_search", "source_check", "fetch_content", "get_search_content", "web_enable"],
 		);
 		assert.ok(commands.includes("websearch"), "websearch command was not registered");
 		assert.ok(shortcuts.length > 0, "shortcuts were not registered");

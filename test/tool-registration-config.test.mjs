@@ -70,12 +70,14 @@ test("malformed config falls back during extension registration", () => {
 	const child = runRegistrationWithConfig("{");
 	assert.equal(child.status, 0, child.stderr);
 	const registered = JSON.parse(child.stdout);
-	assert.deepEqual(registered.tools.map(tool => tool.name), ["web_search", "source_check", "fetch_content", "get_search_content", "web_enable"]);
+	assert.deepEqual(registered.tools.map(tool => tool.name), ["web_search", "code_search", "source_check", "fetch_content", "get_search_content", "web_enable"]);
 });
 
 test("default public execution tool definitions retain their compatibility hashes", () => {
 	const expected = {
 		web_search: "b596687b2b7ec2c7e54b7bce3454c15f40f5ec502e9501d00517a2798796c72c",
+		// fork: code_search definition (the four upstream hashes above must stay unchanged)
+		code_search: "2c42849018c0eacb32c60fdce7913f628290ddd704ff75b8a96805373d5f0a1c",
 		source_check: "9e1c44321d9a277dc31ce6df4ca309b77126ec5dd3c6967b0a03d5cb82be856f",
 		fetch_content: "9891bb53013ef935a9515902c998c1660c580ce0dcdfa7f25404f75b19929547",
 		get_search_content: "0671f28d0815f76acaa0afc5267aac8686ea4eaa46978f35bcd674ee6446f30a",
@@ -96,7 +98,7 @@ test("web_search offers model only for allowed providers that support it", () =>
 });
 
 test("search tools constrain numResults to integer values from 1 through 20", () => {
-	for (const name of ["web_search", "source_check"]) {
+	for (const name of ["web_search", "code_search", "source_check"]) {
 		const schema = registeredTool({}, name).parameters.properties.numResults;
 		assert.equal(schema.type, "integer");
 		assert.equal(schema.minimum, 1);
@@ -115,10 +117,10 @@ test("tool registration gates support legacy and per-tool config", () => {
 	assert.deepEqual(registeredToolNames({
 		webSearch: { enabled: false },
 		tools: { webSearch: { enabled: true }, sourceCheck: { enabled: true }, fetchContent: { enabled: false } },
-	}), ["web_search", "source_check", "get_search_content", "web_enable"]);
+	}), ["web_search", "code_search", "source_check", "get_search_content", "web_enable"]);
 	assert.deepEqual(registeredToolNames({
 		tools: { sourceCheck: { enabled: false }, getSearchContent: { enabled: false } },
-	}), ["web_search", "fetch_content", "web_enable"]);
+	}), ["web_search", "code_search", "fetch_content", "web_enable"]);
 });
 
 test("command registration gates default to enabled", () => {
@@ -177,15 +179,16 @@ test("web activity shortcut renders through the supported string-array API", asy
 });
 
 test("tool names can be configured without changing defaults", () => {
-	assert.deepEqual(registeredToolNames({}), ["web_search", "source_check", "fetch_content", "get_search_content", "web_enable"]);
+	assert.deepEqual(registeredToolNames({}), ["web_search", "code_search", "source_check", "fetch_content", "get_search_content", "web_enable"]);
 	assert.deepEqual(registeredToolNames({
 		toolNames: {
 			webSearch: "research_web",
+			codeSearch: "code_lookup",
 			sourceCheck: "verify_sources",
 			fetchContent: "grab_content",
 			getSearchContent: "open_content",
 		},
-	}), ["research_web", "verify_sources", "grab_content", "open_content", "web_enable"]);
+	}), ["research_web", "code_lookup", "verify_sources", "grab_content", "open_content", "web_enable"]);
 });
 
 test("tool config rejects invalid, duplicate, or reserved names and invalid activation or exposure", () => {

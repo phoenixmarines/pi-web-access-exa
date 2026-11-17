@@ -1,10 +1,10 @@
 {
-  "name": "pi-web-access",
-  "version": "0.48.0",
-  "description": "Web search, URL fetching, GitHub repo cloning, PDF extraction, YouTube video understanding, and local video analysis for Pi coding agent. Supports OpenAI, Brave, Parallel, TinyFish, Search1API, Searchinfinity, Querit, Tavily, Firecrawl, Crawl4AI, Jina, SERPdive, Kagi, Ollama, AnySearch, Bright Data SERP, SerpBase, SerpApi, Serply, SearchApi, Outcrawl, Sofya, cloro, Autom, SpecStream, You.com, SearXNG, degoog, Exa, Perplexity, Gemini, Kimi, Mistral, and Tabstack.",
+  "name": "pi-web-access-exa",
+  "version": "0.48.0-exa.1",
+  "description": "Fork of pi-web-access for Pi with explicit Exa transports: separate exaapi (direct API) and examcp (free MCP) providers, monthly Exa API usage status bar, code_search via Exa MCP, and an Exa-backed fetch fallback for bot-blocked pages.",
   "type": "module",
   "bin": {
-    "pi-web-access-mcp": "dist/mcp-cli.js"
+    "pi-web-access-exa-mcp": "dist/mcp-cli.js"
   },
   "engines": {
     "node": ">=22.19.0"
@@ -19,6 +19,7 @@
     "release": "node scripts/publish.js"
   },
   "keywords": [
+    "exa",
     "pi-package",
     "pi",
     "pi-coding-agent",
@@ -38,12 +39,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nicobailon/pi-web-access.git"
+    "url": "git+https://github.com/phoenixmarines/pi-web-access-exa.git"
   },
   "bugs": {
-    "url": "https://github.com/nicobailon/pi-web-access/issues"
+    "url": "https://github.com/phoenixmarines/pi-web-access-exa/issues"
   },
-  "homepage": "https://github.com/nicobailon/pi-web-access#readme",
+  "homepage": "https://github.com/phoenixmarines/pi-web-access-exa#readme",
   "files": [
     "dist",
     "*.ts",
@@ -93,6 +94,8 @@
     "extensions": [
       "./index.ts"
     ],
-    "video": "https://github.com/nicobailon/pi-web-access/raw/refs/heads/main/pi-web-fetch-demo.mp4"
+    "skills": [
+      "./skills"
+    ]
   }
 }

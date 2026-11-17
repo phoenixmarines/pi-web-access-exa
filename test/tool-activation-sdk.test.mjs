@@ -88,7 +88,7 @@ test("native Pi sends configured web schemas on the request immediately after ac
 	assert.match(requests[0].systemText, /pi-web-access/i);
 	assert.match(requests[0].systemText, /call web_enable/i);
 	assert.deepEqual(requests[0].tools.map(tool => tool.name), ["web_enable"]);
-	assert.deepEqual(requests[1].tools.map(tool => tool.name), ["web_enable", "web_search", "source_check", "fetch_content", "get_search_content"]);
+	assert.deepEqual(requests[1].tools.map(tool => tool.name), ["web_enable", "web_search", "code_search", "source_check", "fetch_content", "get_search_content"]);
 	assert.ok(requests[0].tools.reduce((sum, tool) => sum + JSON.stringify(tool).length, 0) <= 700);
 	assert.ok(requests[1].tools.reduce((sum, tool) => sum + JSON.stringify(tool).length, 0) <= 12_119);
 
@@ -112,7 +112,7 @@ test("native Pi on a model without native tool additions starts with every web t
 		session.dispose();
 		return requests;
 	});
-	assert.deepEqual(requests[0].tools.map(tool => tool.name), ["web_search", "source_check", "fetch_content", "get_search_content"]);
+	assert.deepEqual(requests[0].tools.map(tool => tool.name), ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"]);
 	assert.doesNotMatch(requests[0].systemText, /web_enable/);
 });
 
@@ -151,7 +151,7 @@ test("native Pi decides auto for the model selected before the first prompt", as
 		session.dispose();
 		return requests;
 	});
-	assert.deepEqual(requests[0].tools.map(tool => tool.name), ["web_search", "source_check", "fetch_content", "get_search_content"]);
+	assert.deepEqual(requests[0].tools.map(tool => tool.name), ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"]);
 });
 
 test("native Pi resumes a session recorded without pi-web-access with its recorded tools", async () => {
@@ -176,7 +176,7 @@ test("native Pi resumes a session recorded without pi-web-access with its record
 	assert.deepEqual(requests[1].tools.map(tool => tool.name), recorded);
 });
 
-const deferredWebTools = ["web_search", "source_check", "fetch_content", "get_search_content"];
+const deferredWebTools = ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"];
 
 test("deferred exposure keeps web_enable as the route to web tools on a model without native tool additions", async () => {
 	const requests = await withNativeEnv({ toolExposure: "deferred" }, async () => {

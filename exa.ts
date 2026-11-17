@@ -5,12 +5,16 @@ import type { SearchOptions, SearchResponse } from "./perplexity.ts";
 import { hasCredentialSource, redactCredential, resolveCredential } from "./credential-source.ts";
 import { loadFetchContentDomainPolicy, loadSsrfConfig, validateRemoteUrl } from "./ssrf-protection.ts";
 import { fetchWithCredentialRedirects, getWebSearchConfigPath, isRecord, resolveApiBaseUrl } from "./utils.ts";
+import { recordExaApiRequest } from "./exa-usage.ts";
 
 const EXA_API_BASE_URL = "https://api.exa.ai";
 const EXA_MCP_URL = "https://mcp.exa.ai/mcp";
 const CONFIG_PATH = getWebSearchConfigPath();
 const EXA_MCP_ADVANCED_TOOL = "web_search_advanced_exa";
 const EXA_MCP_BASIC_TOOL = "web_search_exa";
+/** Hidden from Exa's default tools/list but still served when scoped explicitly. */
+const EXA_MCP_CODE_TOOL = "get_code_context_exa";
+const EXA_MCP_FETCH_TOOL = "web_fetch_exa";
 const CONTENTS_TIMEOUT_MS = 60_000;
 
 interface WebSearchConfig {
@@ -347,7 +351,8 @@ function parseMcpResults(text: string): McpParsedResult[] | null {
 			content = block.slice(textStart + 7).trim();
 			contentStart = textStart;
 		} else {
-			const hlMatch = block.match(/\nHighlights:\s*\n/);
+			// `Code/Highlights:` is what get_code_context_exa returns.
+			const hlMatch = block.match(/\n(?:Code\/)?Highlights:\s*\n/);
 			if (hlMatch?.index != null) {
 				content = block.slice(hlMatch.index + hlMatch[0].length).trim();
 				contentStart = hlMatch.index;
@@ -380,6 +385,63 @@ function mapMcpInlineContent(results: McpParsedResult[]): ExtractedContent[] {
 	return results.flatMap((result, i) => result.content.length > 0
 		? [{ url: result.url, title: result.title || fallbackSourceLabel(result.url, i), content: result.content, error: null }]
 		: []);
+}
+
+export interface ExaCodeResult {
+	title: string;
+	url: string;
+	content: string;
+}
+
+/**
+ * Code/documentation search through Exa's `get_code_context_exa` MCP tool.
+ * The tool is absent from Exa's default `tools/list` but still executes when
+ * requested by name, and it runs on the keyless free tier — so this never
+ * consumes Exa API credits.
+ */
+export async function searchExaCode(
+	query: string,
+	options: { numResults?: number; signal?: AbortSignal } = {},
+): Promise<ExaCodeResult[]> {
+	const activityId = activityMonitor.logStart({ type: "api", query });
+	try {
+		const text = await callExaMcp(EXA_MCP_CODE_TOOL, {
+			query,
+			numResults: options.numResults ?? 8,
+		}, options.signal);
+		const parsed = parseMcpResults(text) ?? [];
+		const results = parsed.map((result, index) => ({
+			// Exa answers `Title: N/A` for pages without a usable heading.
+			title: result.title && result.title !== "N/A" ? result.title : fallbackSourceLabel(result.url, index),
+			url: result.url,
+			content: result.content,
+		}));
+		activityMonitor.logComplete(activityId, 200);
+		return results;
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		if (isAbortMessage(message)) activityMonitor.logComplete(activityId, 0);
+		else activityMonitor.logError(activityId, message);
+		throw err;
+	}
+}
+
+/**
+ * Page read through Exa's `web_fetch_exa` MCP tool: Exa fetches the URL from
+ * its own network and returns clean markdown. Hosted third-party fetching, so
+ * callers gate it behind `fetchRouting.allowRemoteHostedProviders`.
+ */
+export async function fetchViaExaMcp(
+	url: string,
+	options: { maxCharacters?: number; signal?: AbortSignal } = {},
+): Promise<ExtractedContent | null> {
+	const text = await callExaMcp(EXA_MCP_FETCH_TOOL, {
+		urls: [url],
+		maxCharacters: options.maxCharacters ?? 50000,
+	}, options.signal);
+	if (!text.trim()) return null;
+	const title = text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? "";
+	return { url, title, content: text, error: null };
 }
 
 function buildMcpQuery(query: string, options: ExaSearchOptions): string {
@@ -498,9 +560,21 @@ export function hasExaApiKey(): boolean {
 	});
 }
 
-export async function searchWithExa(query: string, options: ExaSearchOptions = {}): Promise<SearchResponse> {
+/**
+ * `path` selects one of the two Exa transports explicitly:
+ * - `"auto"` (default): direct API when a key resolves, free MCP otherwise (original behavior)
+ * - `"api"`: always the direct API; throws when no key is configured
+ * - `"mcp"`: always the keyless `mcp.exa.ai` endpoint, even when a key exists
+ */
+export type ExaSearchPath = "auto" | "api" | "mcp";
+
+export async function searchWithExa(query: string, options: ExaSearchOptions = {}, path: ExaSearchPath = "auto"): Promise<SearchResponse> {
+	if (path === "mcp") return searchWithExaMcp(query, options);
 	const apiKey = await getApiKey(options.signal);
 	if (!apiKey) {
+		if (path === "api") {
+			throw new Error(`Exa API key not configured. Add "exaApiKey" to ${CONFIG_PATH} or set EXA_API_KEY to use provider "exaapi".`);
+		}
 		return searchWithExaMcp(query, options);
 	}
 
@@ -525,6 +599,8 @@ export async function searchWithExa(query: string, options: ExaSearchOptions = {
 			throw new Error(`Exa API error ${response.status}: ${errorText.slice(0, 300)}`);
 		}
 
+		// A billed request only: the keyless MCP transport is never counted.
+		recordExaApiRequest();
 		const data = await response.json() as ExaSearchResponse;
 		activityMonitor.logComplete(activityId, response.status);
 

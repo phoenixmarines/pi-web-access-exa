@@ -357,6 +357,7 @@ test("fetch_content uses Search1API after local and Jina extraction fail", async
 	const output = JSON.parse(child.stdout.trim());
 	assert.deepEqual(output.calls, [
 		"https://example.com/app",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/app",
 		"https://api.search1api.com/crawl",
 	]);

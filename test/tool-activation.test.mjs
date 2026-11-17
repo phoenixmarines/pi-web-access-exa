@@ -64,7 +64,7 @@ function run(config = {}, options = {}) {
 	return JSON.parse(child.stdout);
 }
 
-const defaultNames = ["web_search", "source_check", "fetch_content", "get_search_content"];
+const defaultNames = ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"];
 
 test("fresh sessions expose compact configured guidance and keep web tools registered but dormant", () => {
 	const state = run();
@@ -79,8 +79,8 @@ test("fresh sessions expose compact configured guidance and keep web tools regis
 });
 
 test("activation enables every configured name once without removing unrelated tools", () => {
-	const names = ["research_web", "verify_sources", "grab_content", "open_content"];
-	const state = run({ toolNames: { webSearch: names[0], sourceCheck: names[1], fetchContent: names[2], getSearchContent: names[3] } }, { activate: true, secondActivation: true });
+	const names = ["research_web", "code_lookup", "verify_sources", "grab_content", "open_content"];
+	const state = run({ toolNames: { webSearch: names[0], codeSearch: names[1], sourceCheck: names[2], fetchContent: names[3], getSearchContent: names[4] } }, { activate: true, secondActivation: true });
 	assert.deepEqual(state.before, ["read", "foreign_tool", "web_enable"]);
 	assert.deepEqual(state.after, ["read", "foreign_tool", "web_enable", ...names]);
 	assert.equal(state.result.isError, undefined);

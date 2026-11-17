@@ -31,7 +31,7 @@ function registrations(extraEnv = {}) {
 
 test("the default tool definitions stay within the per-request size budget", (t) => {
 	const [tools] = registrations();
-	assert.deepEqual(tools.map(tool => tool.definition.name), ["web_search", "source_check", "fetch_content", "get_search_content"]);
+	assert.deepEqual(tools.map(tool => tool.definition.name), ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"]);
 	let total = 0;
 	for (const { definition, promptSnippet } of tools) {
 		const chars = JSON.stringify(definition).length;
@@ -39,8 +39,10 @@ test("the default tool definitions stay within the per-request size budget", (t)
 		t.diagnostic(`${definition.name}: ${chars} chars (~${Math.round(chars / 4)} tokens), promptSnippet ${promptSnippet.length} chars`);
 	}
 	t.diagnostic(`total: ${total} chars (~${Math.round(total / 4)} tokens)`);
-	assert.ok(total <= 4400, `tool definitions total ${total} chars, budget 4400`);
-	for (const { definition } of tools.slice(0, 2)) {
+	// fork: the extra code_search definition (629 chars) raises the upstream 4400 budget.
+	assert.ok(total <= 5200, `tool definitions total ${total} chars, budget 5200`);
+	// code_search has no provider parameter, so only tools that expose one are budgeted here.
+	for (const { definition } of tools.filter((tool) => tool.definition.parameters.properties.provider)) {
 		assert.ok(JSON.stringify(definition.parameters.properties.provider).length <= 200, `${definition.name} provider schema is too large`);
 	}
 	const unions = tools.flatMap(({ definition }) => Object.entries(definition.parameters.properties)

@@ -700,6 +700,7 @@ test("fetch_content tries Bright Data after the direct fetch and Jina Reader, an
 	const output = JSON.parse(child.stdout.trim());
 	assert.deepEqual(output.calls, [
 		"https://example.com/protected",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/protected",
 		"https://api.brightdata.com/request",
 	]);
@@ -724,6 +725,8 @@ test("Bright Data Web Unlocker failures stay visible in fetch_content guidance",
 			calls.push(String(url));
 			if (calls.length === 1) return new Response("blocked", { status: 403 });
 			if (String(url).startsWith("https://r.jina.ai/")) return new Response("nope", { status: 500 });
+			// the fork's examcp fallback runs before Jina; Exa answers a throttle, never your keys
+			if (String(url).includes("mcp.exa.ai")) return new Response("rate limited", { status: 429 });
 			return new Response("payment required for token bd-secret", { status: 402 });
 		};
 		const { extractContent } = await import(${JSON.stringify(extractModuleUrl)});
@@ -822,14 +825,18 @@ test("a private Bright Data endpoint mirror requires an explicit narrow SSRF ran
 		);
 		assert.equal(child.status, 0, child.stderr);
 		const output = JSON.parse(child.stdout.trim());
+		// the fork inserts one examcp attempt after the direct fetch; index the rest from there
+		const exaMcpCalls = output.calls.filter((call) => call.includes("mcp.exa.ai"));
+		const otherCalls = output.calls.filter((call) => !call.includes("mcp.exa.ai"));
+		assert.ok(exaMcpCalls.length <= 1, output.calls);
 		if (allowRanges) {
-			assert.deepEqual(output.calls.slice(2), [
+			assert.deepEqual(otherCalls.slice(2), [
 				"https://api.brightdata.com/request",
 				"http://127.0.0.1:3002/request",
 			]);
 			assert.equal(output.result.content, "# Local mirror");
 		} else {
-			assert.deepEqual(output.calls.slice(2), [
+			assert.deepEqual(otherCalls.slice(2), [
 				"https://api.brightdata.com/request",
 			]);
 			assert.match(

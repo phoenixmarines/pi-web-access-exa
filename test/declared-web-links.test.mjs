@@ -190,6 +190,7 @@ test("HTML extraction surfaces declared documentation links without broad URL he
 	assert.match(output.shell.content, /https:\/\/example\.com\/docs/);
 	assert.deepEqual(output.shellCalls, [
 		"https://example.com/shell",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/shell",
 	]);
 
@@ -202,6 +203,7 @@ test("HTML extraction surfaces declared documentation links without broad URL he
 	);
 	assert.deepEqual(output.fallbackCalls, [
 		"https://example.com/fallback",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/fallback",
 	]);
 

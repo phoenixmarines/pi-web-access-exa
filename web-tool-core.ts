@@ -157,6 +157,7 @@ export type ToolNames = {
 	sourceCheck: string;
 	fetchContent: string;
 	getSearchContent: string;
+	codeSearch: string;
 };
 
 export const DEFAULT_TOOL_NAMES: ToolNames = {
@@ -164,6 +165,7 @@ export const DEFAULT_TOOL_NAMES: ToolNames = {
 	sourceCheck: "source_check",
 	fetchContent: "fetch_content",
 	getSearchContent: "get_search_content",
+	codeSearch: "code_search",
 };
 const SEARCH_QUERY_CONCURRENCY = 3;
 const FETCH_MODES = ["readable", "raw", "answer", "extract"] as const;
@@ -201,6 +203,9 @@ export function runSearchQueries<T>(queries: string[], run: (query: string, inde
 export function isToolEnabled(config: WebSearchConfig, key: keyof ToolNames): boolean {
 	const override = config.tools?.[key]?.enabled;
 	if (typeof override === "boolean") return override;
+	// code_search rides with web_search's *effective* state (legacy webSearch.enabled
+	// or a per-tool tools.webSearch override) unless tools.codeSearch says otherwise.
+	if (key === "codeSearch") return isToolEnabled(config, "webSearch");
 	return key !== "webSearch" && key !== "sourceCheck" || config.webSearch?.enabled !== false;
 }
 
@@ -1618,6 +1623,7 @@ export function createStandaloneWebToolCore(): StandaloneWebToolCore {
 			sourceCheck: isToolEnabled(config, "sourceCheck"),
 			fetchContent: isToolEnabled(config, "fetchContent"),
 			getSearchContent: isToolEnabled(config, "getSearchContent"),
+			codeSearch: isToolEnabled(config, "codeSearch"),
 		},
 		maxInlineContentChars: getMaxInlineContentChars(config),
 		fetchModes: resolveFetchModeConfig(config),

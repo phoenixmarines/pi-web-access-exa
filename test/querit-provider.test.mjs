@@ -462,6 +462,7 @@ test("fetch_content uses Querit after local and earlier hosted extraction fail",
 	const output = JSON.parse(child.stdout.trim());
 	assert.deepEqual(output.calls, [
 		"https://example.com/app",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/app",
 		"https://api.querit.ai/v1/contents",
 	]);

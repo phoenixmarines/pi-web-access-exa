@@ -9,7 +9,7 @@ import { getGeminiWebAvailabilityDiagnostic, isGeminiWebAvailable, queryWithCook
 import { isPerplexityAvailable, searchWithPerplexity, type SearchResult, type SearchResponse, type SearchOptions } from "./perplexity.ts";
 import { normalizeDomain } from "./domain-filter-normalization.ts";
 import { judgeOffTopic, OFFTOPIC_JUDGE_MODELS, type OffTopicJudgeModel } from "./offtopic-judge.ts";
-import { isExaAvailable, searchWithExa } from "./exa.ts";
+import { hasExaApiKey, isExaAvailable, searchWithExa } from "./exa.ts";
 import { isBraveAvailable, searchWithBrave } from "./brave.ts";
 import {
 	isCurrentModelHostedSearchEligible,
@@ -64,7 +64,7 @@ import { isKimiSearchAvailable, searchWithKimi } from "./kimi-search.ts";
 import { isMistralAvailable, searchWithMistral } from "./mistral-search.ts";
 import { getWebSearchConfigPath } from "./utils.ts";
 
-export const RESOLVED_SEARCH_PROVIDERS = ["openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "degoog", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi", "zai", "keenable", "ceramic", "deepseek", "linkup", "ninerouter", "cloudflare", "searchapi", "outcrawl", "sofya", "cloro", "autom", "specstream", "tabstack"] as const;
+export const RESOLVED_SEARCH_PROVIDERS = ["openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "degoog", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "exaapi", "examcp", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi", "zai", "keenable", "ceramic", "deepseek", "linkup", "ninerouter", "cloudflare", "searchapi", "outcrawl", "sofya", "cloro", "autom", "specstream", "tabstack"] as const;
 export const SEARCH_PROVIDERS = ["auto", "all", ...RESOLVED_SEARCH_PROVIDERS] as const;
 
 export type ResolvedSearchProvider = typeof RESOLVED_SEARCH_PROVIDERS[number];
@@ -553,6 +553,13 @@ async function searchWithResolvedProvider(
 			"  4. Sign into gemini.google.com in a supported Chromium-based browser",
 		);
 	}
+	// `exaapi` and `examcp` pin one Exa transport each instead of letting
+	// searchWithExa pick by key presence, so both can run side by side.
+	if (provider === "exaapi" || provider === "examcp") {
+		const keyed = await searchWithExa(query, options, provider === "exaapi" ? "api" : "mcp");
+		if (keyed) return { ...keyed, provider };
+		throw new Error(provider === "exaapi" ? "Exa API search returned no results." : "Exa MCP search returned no results.");
+	}
 	return { ...(await searchWithExa(query, options)), provider };
 }
 
@@ -608,6 +615,8 @@ async function isResolvedProviderAvailable(provider: ResolvedSearchProvider, opt
 	if (provider === "duckduckgo") return isDuckDuckGoAvailable();
 	if (provider === "gemini") return isGeminiApiAvailable() || await isGeminiWebOptionallyAvailable();
 	if (provider === "kimi") return isKimiSearchAvailable(options.extensionContext);
+	if (provider === "exaapi") return hasExaApiKey();
+	if (provider === "examcp") return true;
 	return isExaAvailable();
 }
 
@@ -660,6 +669,8 @@ export function providerLabel(provider: ResolvedSearchProvider): string {
 	if (provider === "autom") return "Autom";
 	if (provider === "specstream") return "SpecStream";
 	if (provider === "deepseek") return "DeepSeek";
+	if (provider === "exaapi") return "Exa API";
+	if (provider === "examcp") return "Exa MCP";
 	return provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 

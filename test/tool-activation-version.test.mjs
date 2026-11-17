@@ -87,7 +87,7 @@ test("activation ignores the imported Pi version and needs no Pi package on disk
 	const state = run({ hook: hostRedirectHook });
 	assert.deepEqual(state.warnings, []);
 	assert.ok(state.active.includes("web_enable"), `expected web_enable, got ${state.active.join(", ")}`);
-	const web = ["web_search", "source_check", "fetch_content", "get_search_content"];
+	const web = ["web_search", "code_search", "source_check", "fetch_content", "get_search_content"];
 	assert.deepEqual(state.active.filter(name => web.includes(name)), [], `web tools should stay dormant, got ${state.active.join(", ")}`);
 });
 

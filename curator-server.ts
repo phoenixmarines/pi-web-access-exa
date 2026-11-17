@@ -297,6 +297,8 @@ export function startCuratorServer(
 		if (provider === "duckduckgo") return availableProviders.duckduckgo;
 		if (provider === "perplexity") return availableProviders.perplexity;
 		if (provider === "exa") return availableProviders.exa;
+		if (provider === "exaapi") return availableProviders.exaapi;
+		if (provider === "examcp") return availableProviders.examcp;
 		if (provider === "gemini") return availableProviders.gemini;
 		if (provider === "kimi") return availableProviders.kimi;
 		if (provider === "anysearch") return availableProviders.anysearch;

@@ -343,6 +343,7 @@ test("fetch_content uses TinyFish before Parallel after local and Jina extractio
 	const output = JSON.parse(child.stdout.trim());
 	assert.deepEqual(output.calls, [
 		"https://example.com/app",
+		"https://mcp.exa.ai/mcp?tools=web_fetch_exa",
 		"https://r.jina.ai/https://example.com/app",
 		"https://api.fetch.tinyfish.ai",
 	]);
