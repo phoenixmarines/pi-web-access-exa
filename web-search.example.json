@@ -1,0 +1,12 @@
+{
+  "exaApiKey": "exa-...",
+  "exaUsageLimit": 1000,
+  "workflow": "none",
+  "searchRouting": {
+    "providers": ["examcp", "exaapi", "duckduckgo"],
+    "fallbackOn": ["quota", "transient", "network"]
+  },
+  "fetchRouting": {
+    "allowRemoteHostedProviders": true
+  }
+}
