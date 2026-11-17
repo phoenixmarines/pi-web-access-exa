@@ -1,6 +1,6 @@
 ---
 name: exa-search
-description: Exa-specific search guidance for the pi-web-access-exa fork — choosing between the exaapi (direct API) and examcp (free MCP) providers, using the code_search tool, reading the monthly Exa API usage counter, and diagnosing Exa routing, key, and rate-limit errors. Use when searching with Exa, fetching pages Exa can read, writing code-example queries, or when a web search reports an Exa provider, 429, or "invalid provider" error.
+description: Exa-specific search guidance for the pi-web-access-exa fork — choosing between the exaapi (direct API) and examcp (free MCP) providers, using the code_search tool, reading the monthly Exa API usage counter, and diagnosing Exa routing, key, and rate-limit errors. Use when searching with Exa, fetching pages Exa can read, writing code-example queries, or when a web search reports an Exa provider, 429, or "invalid provider" error. Also use before any proposed change to web-search.json — agents must not edit that file.
 ---
 
 # Exa search (pi-web-access-exa)
@@ -14,6 +14,13 @@ description: Exa-specific search guidance for the pi-web-access-exa fork — cho
 > 2. **Two consecutive failures on the same tool = STOP.** Diff your emitted
 >    arguments against the template, fix once, retry once — then switch tool
 >    or report to the user.
+> 3. **NEVER write `~/.pi/agent/web-search.json`.** It is human-owned: it holds
+>    the Exa API key and the routing policy. Another agent rewrote it once and
+>    silently replaced the free `examcp`-first route with a quota-spending one —
+>    the ids were all valid, so nothing errored and only a diff caught it. Treat
+>    the file as read-only: do not edit it, do not print it (`exaApiKey` lives
+>    there), and if a config change looks needed, give the user the exact JSON
+>    to apply themselves.
 
 ## The two Exa transports
 
@@ -119,6 +126,9 @@ when no key is configured.
   counter as an early warning and check your Exa dashboard for ground truth.
 
 ## Config reference
+
+**The config file is read-only for agents.** Never edit `web-search.json` and never echo it (the Exa key is in it) — see rule 3 at the top. To request a change, print the desired JSON and let the user apply it. Config is cached in-process, so a user-applied change needs a Pi restart.
+
 
 `~/.pi/agent/web-search.json` (Windows: `C:\Users\<user>\.pi\agent\web-search.json`):
 
