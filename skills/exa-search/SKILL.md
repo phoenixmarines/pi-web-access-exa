@@ -61,9 +61,20 @@ fetch_content({ url: "https://example.com/page" })
 
 // source_check — claim mandatory
 source_check({ claim: "the assertion to verify" })
+
+// get_search_content — responseId AND scope are BOTH mandatory; findText/findMode
+// are modifiers, never the payload (findText alone fails with "No query/URL specified")
+get_search_content({ responseId: "abc123", queryIndex: 0, offset: 0, limit: 30000 })
+get_search_content({ responseId: "abc123", urlIndex: 0, findText: ["phrase"] })
 ```
 
 **Pre-send checklist (every call, ~1 second):**
+0. **Verify the RENDERED argument block, not your intent.** Three agents each
+   burned 3-4 failed rounds because they *meant* to send `queries` while the
+   block actually contained only `provider`/`proxy`/`numResults`. Read the
+   literal arguments you are about to send: if the token `query`/`queries`
+   (or `url`, `claim`, `responseId`+scope) is not visibly present, the call
+   will fail — do not send it. Intent does not count; emitted text does.
 1. Required identifier literally present? (`query`/`queries` | `query` for
    `code_search` | `url`/`urls` | `claim`)
 2. Is optional config (`provider`, `numResults`, `category`, `proxy`) *added
@@ -71,6 +82,14 @@ source_check({ claim: "the assertion to verify" })
    substitutes for the identifier. `provider`/`proxy` are schema-optional, so
    an override-only block passes validation and fails at runtime.
 3. Any placeholders (`"null"`, `""` where a value is required)? Omit the field.
+
+**Recovery shape after `No query provided` / `No URL provided` — MINIMAL first
+retry.** Emit ONLY the identifier (plus at most `numResults`) and nothing else.
+The optional fields are the known drop trigger, so leave them out until a
+minimal call succeeds, then add options back one at a time. Your default
+routing already picks the transport (`examcp` → `exaapi` → `duckduckgo`), so
+`provider` is almost never needed, and `proxy: ""` only when the user gave you
+a proxy for this task.
 
 ## Writing code queries (`code_search`)
 
@@ -94,6 +113,8 @@ the phrasing (name the API, not the symptom) and retry once.
 | Error | Cause | Fix |
 |---|---|---|
 | `Exa API key not configured. Add "exaApiKey" … "exaapi"` | explicit `exaapi` (or keyed `exa`) with no usable key | switch to `examcp`, or add `exaApiKey` to `web-search.json` and restart |
+| `No query provided` / `No URL provided` | **field-drop**: optional fields (`provider`/`proxy`) replaced the payload | minimal retry: identifier ONLY (see Recovery shape), then re-add options one at a time |
+| `No query specified` / `No URL specified` from `get_search_content` | `responseId` given but no scope — `findText` alone is not a payload | add `queryIndex` (search/source_check response) or `urlIndex` (fetch response) |
 | `Exa credential resolution failed: environment-empty` | config uses `"$EXA_API_KEY"` but the var is unset — explicit sources do **not** fall back to MCP | export the var (or use a literal key); restart |
 | `Exa MCP rate limit reached (429)` | free-tier throttle | if routed (`searchRouting`), it falls back automatically — read the next error instead of retrying; as an explicit `examcp` call, switch to `exaapi` or wait |
 | `provider … contains an invalid provider: exaapi` | running session predates a config/bundle change (old provider registry) | **restart Pi**; don't retry, every search will fail the same way |
