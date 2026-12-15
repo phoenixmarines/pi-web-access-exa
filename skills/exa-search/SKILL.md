@@ -1,14 +1,11 @@
 ---
 name: exa-search
-description: Exa-specific search guidance for the pi-web-access-exa fork — choosing between the exaapi (direct API) and examcp (free MCP) providers, using the code_search tool, reading the monthly Exa API usage counter, and diagnosing Exa routing, key, and rate-limit errors. Use when searching with Exa, fetching pages Exa can read, writing code-example queries, or when a web search reports an Exa provider, 429, or "invalid provider" error. Also use before any proposed change to web-search.json — agents must not edit that file.
+description: Research guidance for the pi-web-access-exa fork — canonical templates and the pre-send checklist for web_search, code_search, source_check, fetch_content and get_search_content; responseId paging; fetch modes; the Exa-specific transports (exaapi vs examcp), the monthly Exa API usage counter, and diagnosing Exa routing, key, and rate-limit errors; plus the smallest config surface. Use whenever researching a topic, verifying a claim, fetching web pages, or troubleshooting a tool error (429, "No query provided", invalid provider, route exhausted). Also use before any proposed change to web-search.json — agents must not edit that file.
 ---
 
 # Exa search (pi-web-access-exa)
 
-> **Read this first:** this skill covers the Exa-specific surface of the
-> `pi-web-access-exa` fork. General research habits (2-4 query angles,
-> `responseId` paging, `source_check`) live in the `web-research` skill — load
-> that too for non-Exa work. Two rules beat everything below:
+> **Read this first:** two rules beat everything below:
 > 1. **Fill the template, don't build args from scratch** — required identifier
 >    FIRST (`query`/`queries` | `url`/`urls` | `claim`), optional config second.
 > 2. **Two consecutive failures on the same tool = STOP.** Diff your emitted
@@ -58,6 +55,8 @@ code_search({ query: "asyncio.gather exception handling", numResults: 10 })
 
 // fetch_content — url/urls mandatory; the Exa page-read fallback is automatic
 fetch_content({ url: "https://example.com/page" })
+fetch_content({ urls: ["https://a.com", "https://b.com"] })                  // parallel
+fetch_content({ url: "...", mode: "answer", prompt: "the fact?" })           // answer mode
 
 // source_check — claim mandatory
 source_check({ claim: "the assertion to verify" })
@@ -91,6 +90,36 @@ routing already picks the transport (`examcp` → `exaapi` → `duckduckgo`), so
 `provider` is almost never needed, and `proxy: ""` only when the user gave you
 a proxy for this task.
 
+## Research habits
+
+- **2-4 varied angles per search.** Vary scope, framing, and recency across
+  the angles — never near-identical rephrasings. This form is the most
+  reliable; a single `query` is the weaker fallback.
+- **Emit at most ONE `web_search` per tool block** — the tool already searches
+  all queries concurrently (up to 3). Repeating a search in one parallel block
+  triggers a serialisation glitch where calls arrive empty or duplicated (a
+  malformed batch can burn ~32 wasted calls). Recovery: stop batching, wait a
+  turn, retry as a SINGLE call with the `queries` array.
+- `numResults`: 5-8 is plenty for research; 20 is rarely worth it.
+- `recencyFilter: "month"|"year"` for version / current-state questions.
+- `workflow: "summary-review"` (or `"auto-summary"`) for a curated summary;
+  default `"none"` is fine for normal research.
+- **Page, don't re-search.** Every `web_search` / `source_check` /
+  `fetch_content` response carries a `responseId`; re-read stored content with
+  `get_search_content({ responseId, queryIndex|urlIndex, offset, limit })` or
+  `findText` instead of running the search again. `findText` is
+  case-insensitive exact-substring scoped to ONE stored query/URL — pick a
+  short phrase known to appear within a single result.
+- Tool roles at a glance: `web_search` = find pages; `source_check` = evidence
+  + citations for one claim; `fetch_content` = read a page live;
+  `get_search_content` = re-read what a previous call stored (no new network
+  search).
+- `fetch_content` modes: `readable` (default) for pages, `answer` with a
+  `prompt` to extract a specific fact from the fetched content only, `raw` for
+  exact bytes. `redirects: "same-origin"` for untrusted URLs; `timestamp`/
+  `frames` extract video frames; `auth` selects a cookie-authenticated
+  profile.
+
 ## Writing code queries (`code_search`)
 
 Describe the code you want the way you'd ask a colleague — library + operation
@@ -120,6 +149,9 @@ the phrasing (name the API, not the symptom) and retry once.
 | `provider … contains an invalid provider: exaapi` | running session predates a config/bundle change (old provider registry) | **restart Pi**; don't retry, every search will fail the same way |
 | `Configured search routing exhausted` | every route entry failed; the list shows `provider [class]: message` per attempt | act on the classes: `quota` → use `exaapi` or wait, `credential` → fix key, `network` → report |
 | `Exa MCP fallback failed: …` (in a fetch error) | `web_fetch_exa` couldn't read the blocked page either | try another provider or report; the line above it holds the original block reason |
+| `DuckDuckGo bot check (HTTP 202)` | DDG throttled by its bot check | routed (`searchRouting`) falls back on its own — as an explicit call, switch provider; never retry DDG repeatedly |
+| `Search API key not found` / `Brave/Parallel … key not found` | named provider has no credential — credential checks can run BEFORE the query check, so this error doesn't prove a query was supplied | report to the user (add the key to `web-search.json` or the env var); don't retry that provider |
+| `402 Payment Required` | out of Exa credits | tell the user to add credits — don't retry |
 | `Exa code search returned no results` | query too narrow for Exa's code index | rephrase with library + operation, retry once |
 
 ## Escalation ladder (hard rules)
@@ -128,8 +160,11 @@ the phrasing (name the API, not the symptom) and retry once.
 2. Second failure on the SAME tool → stop. Diff emitted arguments against the
    canonical template field by field. No third attempt until the diff shows it.
 3. Third failure → abandon the tool: switch tool (`code_search` ⇄
-   `web_search` ⇄ `fetch_content` are independent) or report the exact error
-   string plus your diagnosis. Never loop silently.
+   `web_search` ⇄ `source_check` ⇄ `fetch_content` are independent) or report
+   the exact error string plus your diagnosis. Never loop silently.
+4. **On any tool error:** fix the parameters, then retry ONCE as one clean,
+   fully-populated call. Never emit repeated or empty parallel calls as
+   retries — a malformed batch wastes quota and hides the real error.
 
 ## Monthly Exa API counter
 
@@ -173,6 +208,11 @@ when no key is configured.
 - Fetch order: **your own HTTP fetch first → `examcp` (Exa reads the blocked
   page) → the rest.** Cloudflare/bot-check pages are recoverable, so the chain
   reaches Exa instead of erroring.
+- Config keys beyond Exa: `braveApiKey` / `parallelApiKey` (env fallbacks
+  `BRAVE_API_KEY`, `PARALLEL_API_KEY`) and the `provider` config default
+  override; `proxy` is rarely needed. Results cache:
+  `~/.pi/agent/web-search-cache/`. When a config change looks needed, print
+  the exact JSON and let the user apply it — never edit the file.
 
 ## Known quirks (context for diagnosing)
 
